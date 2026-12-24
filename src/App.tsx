@@ -1,4 +1,4 @@
-import { useEffect, lazy, Suspense } from "react";
+import { useEffect, useRef, lazy, Suspense } from "react";
 import { Capacitor } from "@capacitor/core";
 import { useAppStore } from "./store/useAppStore";
 import { usePrayerStore } from "./store/usePrayerStore";
@@ -12,6 +12,7 @@ import ReciterDialog from "./components/ReciterDialog";
 import ChatButton from "./components/ChatButton";
 import ChatSidebar from "./components/ChatSidebar";
 import UpdateBanner from "./components/UpdateBanner";
+import DynamicAtmosphereBg from "./components/DynamicAtmosphereBg";
 
 // Lazy-loaded secondary views for code splitting
 const AzkarPage = lazy(() => import("./components/AzkarPage"));
@@ -60,6 +61,55 @@ export default function App() {
 
   const theme = useSettingsStore((s) => s.theme);
   const fontScale = useSettingsStore((s) => s.fontScale);
+  const wakeLockEnabled = useSettingsStore((s) => s.wakeLockEnabled);
+  const wakeLockRef = useRef<WakeLockSentinel | null>(null);
+
+  // Global Wake Lock & Android FLAG_KEEP_SCREEN_ON management (Fix #6)
+  useEffect(() => {
+    try {
+      (window as any).AndroidBridge?.setKeepScreenOn?.(wakeLockEnabled);
+    } catch (_) {}
+
+    if (typeof navigator === "undefined" || !("wakeLock" in navigator)) {
+      return () => {
+        try {
+          (window as any).AndroidBridge?.setKeepScreenOn?.(false);
+        } catch (_) {}
+      };
+    }
+
+    let cancelled = false;
+    async function acquireWakeLock() {
+      if (cancelled) return;
+      try {
+        wakeLockRef.current = await navigator.wakeLock.request("screen");
+        wakeLockRef.current.addEventListener("release", () => {
+          wakeLockRef.current = null;
+        });
+      } catch {
+        // Ignore wake lock failures (low battery / background tab)
+      }
+    }
+
+    if (wakeLockEnabled) {
+      acquireWakeLock();
+      const handleVisibility = () => {
+        if (document.visibilityState === "visible" && wakeLockEnabled) {
+          acquireWakeLock();
+        }
+      };
+      document.addEventListener("visibilitychange", handleVisibility);
+      return () => {
+        cancelled = true;
+        document.removeEventListener("visibilitychange", handleVisibility);
+        wakeLockRef.current?.release().catch(() => {});
+        wakeLockRef.current = null;
+      };
+    } else {
+      wakeLockRef.current?.release().catch(() => {});
+      wakeLockRef.current = null;
+    }
+  }, [wakeLockEnabled]);
 
   // Sync activeTab with native Android bridge so Android always knows current location
   useEffect(() => {
@@ -147,18 +197,40 @@ export default function App() {
   }, [setActiveTab]);
 
   useEffect(() => {
+    const RECITERS_CACHE_KEY = "rehab_cached_reciters_v1";
+    let hydratedFromCache = false;
+
+    // P4: Instant 0ms Stale-While-Revalidate hydration from localStorage for offline support
+    try {
+      const cached = localStorage.getItem(RECITERS_CACHE_KEY);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setReciters(parsed);
+          hydratedFromCache = true;
+        }
+      }
+    } catch (_) {}
+
     async function fetchReciters() {
-      setRecitersLoading(true);
+      if (!hydratedFromCache) {
+        setRecitersLoading(true);
+      }
       try {
         const res = await fetch(
           "https://www.mp3quran.net/api/v3/reciters?language=ar"
         );
         const data = await res.json();
-        if (data.reciters) {
+        if (data.reciters && Array.isArray(data.reciters)) {
           setReciters(data.reciters);
+          try {
+            localStorage.setItem(RECITERS_CACHE_KEY, JSON.stringify(data.reciters));
+          } catch (_) {}
         }
       } catch (err) {
-        console.error("Failed to fetch reciters:", err);
+        if (!hydratedFromCache) {
+          console.error("Failed to fetch reciters:", err);
+        }
       } finally {
         setRecitersLoading(false);
       }
@@ -218,24 +290,20 @@ export default function App() {
   const themeClass = THEME_CLASSES[theme] || "theme-dark";
   const bgClass =
     theme === "light"
-      ? "bg-[#faf7f0] text-slate-900"
+      ? "bg-[#faf6ee] text-slate-900"
       : theme === "night"
         ? "bg-black text-slate-200"
-        : "bg-slate-950 text-white";
+        : "bg-[#070c14] text-white";
 
   return (
     <div className={`min-h-screen ${bgClass} ${themeClass}`} dir="rtl">
       <AudioEngineInit />
+      <DynamicAtmosphereBg />
 
       {/* ✅ APK Update Banner (Android only — hook is inert on web) */}
       <UpdateBanner />
 
-      <div className="relative">
-        <div className="absolute inset-0 overflow-hidden pointer-events-none">
-          <div className="absolute top-0 left-1/4 w-96 h-96 bg-amber-500/5 rounded-full blur-3xl" />
-          <div className="absolute top-1/3 right-1/4 w-64 h-64 bg-emerald-500/5 rounded-full blur-3xl" />
-        </div>
-
+      <div className="relative z-10">
         <Header />
 
         <main

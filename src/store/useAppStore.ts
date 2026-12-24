@@ -356,7 +356,7 @@ function loadAudioSource(url: string): void {
 
       // Watchdog: if HLS hasn't connected after 12s, tear down and retry
       // with a cache-busted URL to work around stale CDN edge caches.
-      hlsWatchdog = window.setTimeout(() => {
+      hlsWatchdog = globalThis.setTimeout(() => {
         hlsWatchdog = null;
         const st = useAppStore.getState();
         if (st.liveStreamLoading && !st.liveStreamError) {

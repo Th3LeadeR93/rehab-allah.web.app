@@ -1,5 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { Compass, Info } from "lucide-react";
 import { usePrayerStore } from "../store/usePrayerStore";
+import { KaabaIcon } from "./IslamicIcons";
+import { triggerHaptic } from "../utils/haptics";
 
 export default function QiblaCompass() {
   const coordinates = usePrayerStore((s) => s.coordinates);
@@ -10,10 +13,11 @@ export default function QiblaCompass() {
 
   const [deviceHeading, setDeviceHeading] = useState<number | null>(null);
   const [hasOrientationSupport, setHasOrientationSupport] = useState<boolean>(false);
-  const [permissionRequested, setPermissionRequested] = useState<boolean>(false);
   const [permissionGranted, setPermissionGranted] = useState<boolean>(false);
+  const [showCalibrationGuide, setShowCalibrationGuide] = useState<boolean>(false);
 
   const lastVibrateRef = useRef<number>(0);
+  const hasAbsoluteRef = useRef<boolean>(false);
 
   // Initialize prayer times / coords if not yet present
   useEffect(() => {
@@ -22,33 +26,20 @@ export default function QiblaCompass() {
     }
   }, [coordinates, fetchPrayerTimes]);
 
-  const handleOrientation = useCallback(
-    (e: DeviceOrientationEvent) => {
-      let heading: number | null = null;
+  const processHeading = useCallback(
+    (heading: number) => {
+      const normalized = ((heading % 360) + 360) % 360;
+      setDeviceHeading(Math.round(normalized));
+      setHasOrientationSupport(true);
 
-      // iOS Safari provides webkitCompassHeading directly (0 = North)
-      if ((e as any).webkitCompassHeading !== undefined) {
-        heading = (e as any).webkitCompassHeading;
-      } else if (e.alpha !== null) {
-        // Standard Android: alpha is compass bearing (with compass absolute)
-        heading = (360 - e.alpha) % 360;
-      }
-
-      if (heading !== null) {
-        setDeviceHeading(Math.round(heading));
-        setHasOrientationSupport(true);
-
-        // Check if aligned with Qibla (within ±4 degrees)
-        if (qiblaAngle !== null) {
-          const diff = Math.abs(((heading - qiblaAngle + 540) % 360) - 180);
-          if (diff <= 4) {
-            const now = Date.now();
-            if (now - lastVibrateRef.current > 1500) {
-              lastVibrateRef.current = now;
-              if (navigator.vibrate) {
-                navigator.vibrate(40);
-              }
-            }
+      // Check if aligned with Qibla (within ±4 degrees)
+      if (qiblaAngle !== null) {
+        const diff = Math.abs(((normalized - qiblaAngle + 540) % 360) - 180);
+        if (diff <= 4) {
+          const now = Date.now();
+          if (now - lastVibrateRef.current > 1500) {
+            lastVibrateRef.current = now;
+            triggerHaptic(40);
           }
         }
       }
@@ -56,8 +47,36 @@ export default function QiblaCompass() {
     [qiblaAngle]
   );
 
+  // Android true magnetic north via deviceorientationabsolute (Fix #8)
+  const handleAbsoluteOrientation = useCallback(
+    (e: DeviceOrientationEvent) => {
+      if (e.alpha !== null) {
+        hasAbsoluteRef.current = true;
+        processHeading((360 - e.alpha) % 360);
+      }
+    },
+    [processHeading]
+  );
+
+  const handleOrientation = useCallback(
+    (e: DeviceOrientationEvent) => {
+      // iOS Safari provides webkitCompassHeading directly (0 = True North)
+      if (typeof (e as any).webkitCompassHeading === "number") {
+        processHeading((e as any).webkitCompassHeading);
+        return;
+      }
+
+      // Skip relative deviceorientation events once absolute compass readings arrive on Android
+      if (hasAbsoluteRef.current) return;
+
+      if (e.alpha !== null && (e.absolute === true || !("ondeviceorientationabsolute" in window))) {
+        processHeading((360 - e.alpha) % 360);
+      }
+    },
+    [processHeading]
+  );
+
   const requestOrientationPermission = async () => {
-    setPermissionRequested(true);
     if (
       typeof DeviceOrientationEvent !== "undefined" &&
       typeof (DeviceOrientationEvent as any).requestPermission === "function"
@@ -66,6 +85,7 @@ export default function QiblaCompass() {
         const res = await (DeviceOrientationEvent as any).requestPermission();
         if (res === "granted") {
           setPermissionGranted(true);
+          window.addEventListener("deviceorientationabsolute" as any, handleAbsoluteOrientation, true);
           window.addEventListener("deviceorientation", handleOrientation, true);
         }
       } catch (err) {
@@ -73,6 +93,7 @@ export default function QiblaCompass() {
       }
     } else {
       setPermissionGranted(true);
+      window.addEventListener("deviceorientationabsolute" as any, handleAbsoluteOrientation, true);
       window.addEventListener("deviceorientation", handleOrientation, true);
     }
   };
@@ -85,13 +106,15 @@ export default function QiblaCompass() {
 
     if (!needsPermission) {
       setPermissionGranted(true);
+      window.addEventListener("deviceorientationabsolute" as any, handleAbsoluteOrientation, true);
       window.addEventListener("deviceorientation", handleOrientation, true);
     }
 
     return () => {
+      window.removeEventListener("deviceorientationabsolute" as any, handleAbsoluteOrientation, true);
       window.removeEventListener("deviceorientation", handleOrientation, true);
     };
-  }, [handleOrientation]);
+  }, [handleAbsoluteOrientation, handleOrientation]);
 
   // Compute needle angle
   // When deviceHeading is available: needleAngle = qiblaAngle - deviceHeading
@@ -119,13 +142,44 @@ export default function QiblaCompass() {
           </p>
         </div>
 
-        {qiblaDistanceKm && (
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-400">
-            <span>🕋</span>
-            <span>المسافة إلى مكة: {qiblaDistanceKm.toLocaleString("ar-EG")} كم</span>
-          </div>
-        )}
+        <div className="flex items-center gap-2 flex-wrap">
+          {qiblaDistanceKm && (
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-400">
+              <KaabaIcon className="w-4 h-4" />
+              <span>المسافة إلى مكة: {qiblaDistanceKm.toLocaleString("ar-EG")} كم</span>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowCalibrationGuide((v) => !v)}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800/70 hover:bg-slate-800 border border-white/10 text-xs text-slate-300 hover:text-amber-300 transition-colors"
+          >
+            <Compass className="w-3.5 h-3.5 text-amber-400" />
+            <span>معايرة البوصلة</span>
+          </button>
+        </div>
       </div>
+
+      {/* F5: Interactive Sensor Calibration Guide */}
+      {showCalibrationGuide && (
+        <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 p-4 text-xs text-slate-200 space-y-2 animate-fadeIn">
+          <div className="flex items-center gap-2 font-bold text-amber-300 font-amiri text-sm">
+            <Info className="w-4 h-4 shrink-0" />
+            <span>خطوات معايرة مستشعر القبلة بدقة عالية</span>
+          </div>
+          <ol className="list-decimal list-inside space-y-1 text-slate-300 leading-relaxed">
+            <li>حرّك الهاتف في الهواء برسم رقم <strong>8</strong> باللغة الإنجليزية ثلاث مرات متتالية.</li>
+            <li>أبعد الهاتف عن الأغطية المغناطيسية، السماعات، أو الأجهزة المعدنية.</li>
+            <li>أمسك الهاتف بشكل أفقي مستوٍ تماماً حتى يستقر المؤشر على الزاوية المحددة.</li>
+          </ol>
+          <p className="text-[11px] text-emerald-300/90 pt-1">
+            حالة المستشعر:{" "}
+            {hasOrientationSupport
+              ? "نشط ويستجيب لحركة الهاتف ✓"
+              : "في انتظار قراءة الحساس (أو استخدم الزاوية الرقمية للشمال الحقيقي)"}
+          </p>
+        </div>
+      )}
 
       {/* Compass Dial Display */}
       <div className="flex flex-col items-center justify-center py-4">

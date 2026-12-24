@@ -1,11 +1,15 @@
 {
   "name": "react-vite-tailwind",
   "private": true,
-  "version": "1.5.7",
+  "version": "1.5.9",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node scripts/sync-android-assets.mjs",
+    "build:web-only": "vite build",
+    "sync:android": "node scripts/sync-android-assets.mjs",
+    "verify:versions": "node scripts/sync-android-assets.mjs --verify-only",
+    "build:all": "npm run verify:versions && npx tsc --noEmit && npm run build",
     "preview": "vite preview"
   },
   "dependencies": {

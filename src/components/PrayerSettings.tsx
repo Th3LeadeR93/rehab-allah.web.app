@@ -1,13 +1,17 @@
 import { useState, useEffect, useMemo } from "react";
+import { Volume2, VolumeX } from "lucide-react";
 import {
   usePrayerStore,
   MUADHIN_OPTIONS,
   CALCULATION_METHODS,
-  isAndroid,
   type PrayerName,
 } from "../store/usePrayerStore";
 import { useRamadanStore } from "../store/useRamadanStore";
+import { triggerHaptic } from "../utils/haptics";
 import QiblaCompass from "./QiblaCompass";
+import PrayerCommitmentStats from "./PrayerCommitmentStats";
+import MosqueModeToggleCard from "./MosqueModeToggleCard";
+import { MosqueDomedIcon, PrayerPeriodIcon } from "./IslamicIcons";
 
 /**
  * PrayerSettings.tsx
@@ -125,12 +129,14 @@ export default function PrayerSettings() {
   const stopPreview = usePrayerStore((s) => s.stopPreview);
   const setNotificationsEnabled = usePrayerStore((s) => s.setNotificationsEnabled);
   const togglePrayer = usePrayerStore((s) => s.togglePrayer);
+  const syncFromNativeBridge = usePrayerStore((s) => s.syncFromNativeBridge);
 
   /* ── Real-time clock tick ────────────────────────────────────────── */
   useEffect(() => {
+    syncFromNativeBridge();
     const timer = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [syncFromNativeBridge]);
 
   /* ── Initial load if needed ──────────────────────────────────────── */
   useEffect(() => {
@@ -225,7 +231,9 @@ export default function PrayerSettings() {
       {/* ── Header Row ──────────────────────────────────────────────── */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <span className="text-2xl animate-float">🕌</span>
+          <div className="w-10 h-10 rounded-xl bg-amber-500/12 border border-amber-500/25 flex items-center justify-center animate-float shrink-0">
+            <MosqueDomedIcon className="w-6 h-6" />
+          </div>
           <div>
             <h2 className="text-lg md:text-xl font-bold text-amber-400 font-amiri">
               {PAGE_TITLE}
@@ -257,7 +265,7 @@ export default function PrayerSettings() {
               {COUNTDOWN_LABEL}
             </span>
             <span
-              className="text-xs md:text-sm text-emerald-300 font-mono tracking-wider"
+              className="text-xs md:text-sm text-emerald-300 font-mono tracking-wider rehab-tabular"
               dir="ltr"
             >
               {fmtCountdown(countdownSec)}
@@ -305,10 +313,13 @@ export default function PrayerSettings() {
         <>
           <section className="relative rounded-2xl overflow-hidden">
             <div className="absolute inset-0 bg-gradient-to-br from-amber-500/5 via-transparent to-emerald-500/5 pointer-events-none" />
-            <div className="relative backdrop-blur-xl bg-slate-900/60 border border-white/5 rounded-2xl p-4 md:p-6">
-              <div className="grid grid-cols-3 md:grid-cols-6 gap-2 md:gap-3">
+            <div className="relative rehab-glass-card rounded-2xl p-3.5 sm:p-4 md:p-6">
+              <div className="grid grid-cols-3 md:grid-cols-6 gap-2 sm:gap-2.5 md:gap-3">
                 {prayerCards.map((pc) => {
                   const isNext = pc.key === nextPrayerKey;
+                  const isSoundOn = pc.prayerName
+                    ? (enabledPrayers[pc.prayerName] ?? true)
+                    : true;
                   const { h, m } = parseHHMM(pc.time);
                   const pMin = toMin(h, m);
                   const nowMin = toMin(now.getHours(), now.getMinutes());
@@ -317,12 +328,12 @@ export default function PrayerSettings() {
                   return (
                     <div
                       key={pc.key}
-                      className={`relative rounded-xl p-3 md:p-4 text-center transition-all duration-500 ${
+                      className={`relative rounded-xl p-2.5 sm:p-3 md:p-4 text-center transition-all duration-500 ${
                         isNext
-                          ? "bg-amber-500/10 border border-amber-500/40 shadow-lg shadow-amber-500/10 prayer-next-glow"
+                          ? "bg-gradient-to-b from-amber-500/18 via-amber-500/10 to-emerald-500/5 border border-amber-400/60 prayer-next-glow"
                           : isPast
-                            ? "bg-slate-800/30 border border-white/5 opacity-50"
-                            : "bg-slate-800/40 border border-white/5 hover:border-amber-500/20 hover:bg-slate-800/60"
+                            ? "rehab-glass-subtle opacity-60"
+                            : "rehab-glass-subtle hover:border-amber-500/30 hover:bg-slate-800/65"
                       }`}
                     >
                       {isNext && (
@@ -331,24 +342,59 @@ export default function PrayerSettings() {
                         </div>
                       )}
 
+                      {pc.prayerName && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            triggerHaptic(30);
+                            togglePrayer(pc.prayerName!);
+                          }}
+                          title={
+                            isSoundOn
+                              ? `صوت أذان ${pc.nameAr} مفعّل (اضغط للكتم)`
+                              : `أذان ${pc.nameAr} مكتوم - إشعار صامت (اضغط للتفعيل)`
+                          }
+                          aria-label={
+                            isSoundOn
+                              ? `كتم صوت أذان ${pc.nameAr}`
+                              : `تفعيل صوت أذان ${pc.nameAr}`
+                          }
+                          className={`absolute top-1.5 left-1.5 w-6 h-6 rounded-lg flex items-center justify-center transition-all duration-200 active:scale-90 ${
+                            isSoundOn
+                              ? "text-amber-400/90 hover:text-amber-300 hover:bg-amber-500/15"
+                              : "text-red-400 bg-red-500/15 border border-red-500/30 hover:bg-red-500/25"
+                          }`}
+                        >
+                          {isSoundOn ? (
+                            <Volume2 className="w-3.5 h-3.5" />
+                          ) : (
+                            <VolumeX className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      )}
+
                       <div
-                        className={`text-lg md:text-xl mb-1 ${isNext ? "animate-float" : ""}`}
+                        className={`flex justify-center mb-1.5 ${isNext ? "animate-float" : ""}`}
                       >
-                        {pc.icon}
+                        <PrayerPeriodIcon
+                          prayerKey={pc.key}
+                          className="w-5 h-5 sm:w-6 sm:h-6"
+                        />
                       </div>
                       <p
-                        className={`text-xs md:text-sm font-bold font-amiri mb-1 ${isNext ? "text-amber-400" : "text-slate-300"}`}
+                        className={`text-xs md:text-sm font-bold font-amiri mb-1 ${isNext ? "text-amber-300" : "text-slate-200"}`}
                       >
                         {pc.nameAr}
                       </p>
                       <p
-                        className={`text-sm md:text-base font-mono tracking-wider ${isNext ? "text-amber-300 font-bold" : "text-slate-300"}`}
+                        className={`text-xs sm:text-sm md:text-base font-mono tracking-wider rehab-tabular ${isNext ? "text-amber-300 font-bold" : "text-slate-300"}`}
                         dir="ltr"
                       >
                         {pc.time}
                       </p>
                       {isNext && (
-                        <p className="text-[9px] md:text-[10px] text-emerald-400 mt-1 font-amiri">
+                        <p className="text-[9px] md:text-[10px] text-emerald-400 mt-1 font-amiri font-bold">
                           {NEXT_PRAYER_LABEL}
                         </p>
                       )}
@@ -358,7 +404,7 @@ export default function PrayerSettings() {
               </div>
 
               {/* Refresh button */}
-              <div className="flex justify-center mt-4 pt-3 border-t border-white/5">
+              <div className="flex justify-center mt-4 pt-3 border-t border-white/10">
                 <button
                   onClick={() => refreshPrayerTimes()}
                   disabled={isFetchingTimes}
@@ -383,119 +429,126 @@ export default function PrayerSettings() {
             </div>
           </section>
 
-          {/* ── Athan Controls — Android Only ───────────────────────── */}
-          {isAndroid && (
-            <>
-              <section className="rounded-2xl border border-amber-500/20 bg-slate-900/60 p-5 md:p-6">
-                <div className="flex items-center justify-between mb-5">
-                  <h3 className="text-base md:text-lg font-bold text-amber-400 font-amiri">
-                    {ATHAN_SETTINGS_TITLE}
-                  </h3>
-                  <label className="relative inline-flex items-center cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={notificationsEnabled}
-                      onChange={(e) => setNotificationsEnabled(e.target.checked)}
-                      className="sr-only peer"
-                    />
-                    <div className="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500" />
-                    <span className="mr-3 text-sm text-slate-300">
-                      {ENABLE_NOTIFICATIONS}
-                    </span>
-                  </label>
-                </div>
+          {/* ── Weekly & Monthly Prayer Commitment Analytics (F2) ─────────────── */}
+          <PrayerCommitmentStats />
 
-                {/* Per-prayer toggles */}
-                {notificationsEnabled && (
-                  <div className="mt-4 space-y-3">
-                    <p className="text-xs text-slate-400 mb-2 font-amiri">
-                      {PRAYER_TOGGLES_TITLE}
-                    </p>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      {(
-                        Object.keys(enabledPrayers) as PrayerName[]
-                      ).map((prayer) => (
-                        <label
-                          key={prayer}
-                          className={`flex items-center gap-2 p-3 rounded-xl border cursor-pointer transition-all duration-300 ${
-                            enabledPrayers[prayer]
-                              ? "border-amber-500/40 bg-amber-500/10"
-                              : "border-slate-700 bg-slate-800/40 opacity-60"
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={enabledPrayers[prayer]}
-                            onChange={(e) =>
-                              togglePrayer(prayer, e.target.checked)
-                            }
-                            className="h-4 w-4 accent-amber-500 rounded"
-                          />
-                          <span className="text-sm text-white">
-                            {PRAYER_LABELS[prayer]}
-                          </span>
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </section>
+          {/* ── Mosque Silent Mode (30-min Auto-Restore) (F5) ─────────────────── */}
+          <MosqueModeToggleCard compact />
 
-              {/* Muadhin Selector */}
-              <section className="rounded-2xl border border-amber-500/20 bg-slate-900/60 p-5 md:p-6">
-                <h3 className="text-base md:text-lg font-bold text-amber-400 mb-4 font-amiri">
-                  {MUADHIN_TITLE}
-                </h3>
-                <ul className="space-y-3">
-                  {MUADHIN_OPTIONS.map((m) => {
-                    const selected = m.id === selectedMuadhinId;
-                    const playing = isPreviewing && previewingId === m.id;
+          {/* ── Athan Controls — Unified Single Source of Truth ───────────────────────── */}
+          <section className="rounded-2xl rehab-glass-card p-5 md:p-6">
+            <div className="flex items-center justify-between mb-5">
+              <h3 className="text-base md:text-lg font-bold text-amber-400 font-amiri">
+                {ATHAN_SETTINGS_TITLE}
+              </h3>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={notificationsEnabled}
+                  onChange={(e) => setNotificationsEnabled(e.target.checked)}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500" />
+                <span className="mr-3 text-sm text-slate-200">
+                  {ENABLE_NOTIFICATIONS}
+                </span>
+              </label>
+            </div>
+
+            {/* Per-prayer toggles */}
+            {notificationsEnabled && (
+              <div className="mt-4 space-y-3">
+                <p className="text-xs text-slate-300 mb-2 font-amiri">
+                  {PRAYER_TOGGLES_TITLE}
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {(
+                    Object.keys(enabledPrayers) as PrayerName[]
+                  ).map((prayer) => {
+                    const isOn = enabledPrayers[prayer];
                     return (
-                      <li
-                        key={m.id}
-                        className={`flex items-center justify-between rounded-xl border p-3 md:p-4 transition-all duration-300 ${
-                          selected
-                            ? "border-amber-500 bg-amber-500/10 shadow-lg shadow-amber-500/5"
-                            : "border-slate-700 bg-slate-800/40 hover:border-amber-500/30"
+                      <button
+                        key={prayer}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic(30);
+                          togglePrayer(prayer, !isOn);
+                        }}
+                        className={`flex items-center justify-between gap-2 p-3 rounded-xl border cursor-pointer transition-all duration-300 ${
+                          isOn
+                            ? "border-amber-500/45 bg-amber-500/12 text-amber-300"
+                            : "border-red-500/30 bg-slate-800/50 text-slate-400"
                         }`}
                       >
-                        <button
-                          onClick={() => setSelectedMuadhin(m.id)}
-                          className="flex items-center gap-3 text-right flex-1"
-                        >
-                          <span
-                            className={`h-4 w-4 rounded-full border-2 transition-colors ${
-                              selected
-                                ? "border-amber-400 bg-amber-400"
-                                : "border-slate-500"
-                            }`}
-                          />
-                          <span
-                            className={`font-medium transition-colors ${selected ? "text-amber-300" : "text-white"}`}
-                          >
-                            {m.name}
-                          </span>
-                        </button>
-
-                        <button
-                          onClick={() =>
-                            playing ? stopPreview() : previewMuadhin(m.id)
-                          }
-                          className={`ml-2 rounded-lg px-3 py-1.5 text-sm font-medium transition-all duration-300 ${
-                            playing
-                              ? "bg-red-500/20 text-red-400 border border-red-500/30"
-                              : "bg-slate-700 hover:bg-slate-600 text-white border border-transparent"
-                          }`}
-                        >
-                          {playing ? STOP_BTN : PREVIEW_BTN}
-                        </button>
-                      </li>
+                        <span className="text-sm font-bold font-amiri">
+                          {PRAYER_LABELS[prayer]}
+                        </span>
+                        {isOn ? (
+                          <Volume2 className="w-4 h-4 text-amber-400 shrink-0" />
+                        ) : (
+                          <VolumeX className="w-4 h-4 text-red-400 shrink-0" />
+                        )}
+                      </button>
                     );
                   })}
-                </ul>
-              </section>
-            </>
-          )}
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* Muadhin Selector */}
+          <section className="rounded-2xl rehab-glass-card p-5 md:p-6">
+            <h3 className="text-base md:text-lg font-bold text-amber-400 mb-4 font-amiri">
+              {MUADHIN_TITLE}
+            </h3>
+            <ul className="space-y-3">
+              {MUADHIN_OPTIONS.map((m) => {
+                const selected = m.id === selectedMuadhinId;
+                const playing = isPreviewing && previewingId === m.id;
+                return (
+                  <li
+                    key={m.id}
+                    className={`flex items-center justify-between rounded-xl border p-3 md:p-4 transition-all duration-300 ${
+                      selected
+                        ? "border-amber-500 bg-amber-500/10 shadow-lg shadow-amber-500/5"
+                        : "border-slate-700 bg-slate-800/40 hover:border-amber-500/30"
+                    }`}
+                  >
+                    <button
+                      onClick={() => setSelectedMuadhin(m.id)}
+                      className="flex items-center gap-3 text-right flex-1"
+                    >
+                      <span
+                        className={`h-4 w-4 rounded-full border-2 transition-colors ${
+                          selected
+                            ? "border-amber-400 bg-amber-400"
+                            : "border-slate-500"
+                        }`}
+                      />
+                      <span
+                        className={`font-medium transition-colors ${selected ? "text-amber-300" : "text-white"}`}
+                      >
+                        {m.name}
+                      </span>
+                    </button>
+
+                    <button
+                      onClick={() =>
+                        playing ? stopPreview() : previewMuadhin(m.id)
+                      }
+                      className={`ml-2 rounded-lg px-3 py-1.5 text-sm font-medium transition-all duration-300 ${
+                        playing
+                          ? "bg-red-500/20 text-red-400 border border-red-500/30"
+                          : "bg-slate-700 hover:bg-slate-600 text-white border border-transparent"
+                      }`}
+                    >
+                      {playing ? STOP_BTN : PREVIEW_BTN}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
         </>
       )}
 

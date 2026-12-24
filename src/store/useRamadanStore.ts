@@ -249,7 +249,8 @@ export const useRamadanStore = create<RamadanState>()(
           if (!res.ok) return;
           const json = await res.json();
           if (typeof json.hijriOffset === "number" && !localStorage.getItem("rehab-user-offset-locked")) {
-            set({ hijriOffset: Math.max(-2, Math.min(2, json.hijriOffset)) });
+            const clamped = Math.max(-2, Math.min(2, json.hijriOffset));
+            set({ hijriOffset: clamped });
           }
           if (typeof json.ramadanStartDate === "string") {
             set({ customRamadanStartDate: json.ramadanStartDate });

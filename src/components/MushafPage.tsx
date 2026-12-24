@@ -1,6 +1,9 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useAppStore } from "../store/useAppStore";
+import { useRamadanStore } from "../store/useRamadanStore";
 import { SURAHS, padSurahId, type SurahInfo } from "../data/surahs";
+import { RAMADAN_JUZ_LIST } from "../data/ramadanData";
+import { triggerHaptic } from "../utils/haptics";
 
 interface AyahData {
   number: number;
@@ -18,11 +21,13 @@ export interface BookmarkItem {
 }
 
 type ReadingMode = "parchment" | "white" | "night";
+type LineHeightMode = "comfortable" | "spacious";
 
 const AYAHS_PER_PAGE = 6;
 const MULTI_BOOKMARK_KEY = "rehab-allah-mushaf-multi-bookmarks";
 const READING_MODE_KEY = "rehab-allah-mushaf-reading-mode";
 const FONT_SIZE_KEY = "rehab-allah-mushaf-font-size";
+const LINE_HEIGHT_KEY = "rehab-allah-mushaf-line-height";
 
 function getStoredBookmarks(): BookmarkItem[] {
   try {
@@ -64,6 +69,16 @@ function getStoredFontSize(): number {
   return 20;
 }
 
+function getStoredLineHeightMode(): LineHeightMode {
+  try {
+    const raw = localStorage.getItem(LINE_HEIGHT_KEY);
+    if (raw === "comfortable" || raw === "spacious") return raw;
+  } catch {
+    // fallback
+  }
+  return "comfortable";
+}
+
 // Global in-memory caches across component mounts for zero-flicker instant transitions
 const globalSurahCache = new Map<number, AyahData[]>();
 const globalTafseerCache = new Map<number, Map<number, string>>();
@@ -93,6 +108,11 @@ export default function MushafPage() {
   // Appearance & Accessibility
   const [readingMode, setReadingMode] = useState<ReadingMode>(getStoredReadingMode);
   const [fontSize, setFontSize] = useState<number>(getStoredFontSize);
+  const [lineHeightMode, setLineHeightMode] = useState<LineHeightMode>(getStoredLineHeightMode);
+
+  // Khatma Planner sync (F4)
+  const completedJuz = useRamadanStore((s) => s.completedJuz);
+  const toggleJuz = useRamadanStore((s) => s.toggleJuz);
 
   // Bookmarks
   const [bookmarks, setBookmarks] = useState<BookmarkItem[]>(getStoredBookmarks);
@@ -160,6 +180,17 @@ export default function MushafPage() {
       const next = Math.max(16, Math.min(32, prev + delta));
       try {
         localStorage.setItem(FONT_SIZE_KEY, String(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const handleToggleLineHeight = () => {
+    triggerHaptic(20);
+    setLineHeightMode((prev) => {
+      const next: LineHeightMode = prev === "comfortable" ? "spacious" : "comfortable";
+      try {
+        localStorage.setItem(LINE_HEIGHT_KEY, next);
       } catch {}
       return next;
     });
@@ -660,19 +691,19 @@ export default function MushafPage() {
         };
       case "night":
         return {
-          wrapperBg: "bg-[#0a0f18] text-slate-100 border border-amber-500/20 shadow-2xl shadow-black",
-          pageBg: "bg-[#0a0f18]",
-          headerBorder: "border-slate-800",
-          headerText: "text-amber-400 font-bold",
-          basmalaText: "text-amber-300/90",
-          subText: "text-slate-400",
-          ayahText: "text-slate-100 hover:text-amber-300",
-          ayahSelected: "text-amber-300 bg-amber-500/20 rounded px-1.5 py-0.5",
-          marker: "text-amber-400 font-amiri font-bold",
+          wrapperBg: "bg-[#040609] text-[#F3E9D2] border border-amber-500/25 shadow-2xl shadow-black",
+          pageBg: "bg-[#040609]",
+          headerBorder: "border-amber-500/15",
+          headerText: "text-[#E2C066] font-bold",
+          basmalaText: "text-[#E2C066]/90",
+          subText: "text-[#C5B89E]/75",
+          ayahText: "text-[#F3E9D2] hover:text-[#E2C066]",
+          ayahSelected: "text-[#FFF8E7] bg-amber-500/25 rounded px-1.5 py-0.5",
+          marker: "text-[#E2C066] font-amiri font-bold",
           crease: "via-white/5",
-          footerBorder: "border-slate-800",
-          footerBg: "bg-[#060a12]",
-          buttonBg: "bg-slate-800 text-slate-200 hover:bg-slate-700 border border-white/5",
+          footerBorder: "border-amber-500/15",
+          footerBg: "bg-[#020407]",
+          buttonBg: "bg-[#0D131F] text-[#F3E9D2] hover:bg-[#172033] border border-amber-500/15",
         };
       case "parchment":
       default:
@@ -694,15 +725,33 @@ export default function MushafPage() {
     }
   }, [readingMode]);
 
-  // Split page into two columns for desktop open-book effect
-  const leftPageAyahs = currentPage.slice(0, Math.ceil(currentPage.length / 2));
-  const rightPageAyahs = currentPage.slice(Math.ceil(currentPage.length / 2));
+  // Active Juz detection based on current Surah & first visible Ayah (F4)
+  const activeJuz = useMemo(() => {
+    const firstAyahNum = currentPage[0]?.numberInSurah ?? 1;
+    let matched = RAMADAN_JUZ_LIST[0];
+    for (const juz of RAMADAN_JUZ_LIST) {
+      if (
+        mushafSurahId > juz.startSurahId ||
+        (mushafSurahId === juz.startSurahId && firstAyahNum >= juz.startAyah)
+      ) {
+        matched = juz;
+      } else {
+        break;
+      }
+    }
+    return matched;
+  }, [mushafSurahId, currentPage]);
+
+  const isActiveJuzDone = completedJuz.includes(activeJuz.juzNumber);
 
   // Khatmah completion percentage
   const khatmahPercent = useMemo(() => {
+    if (completedJuz.length > 0) {
+      return Math.min(100, Math.round((completedJuz.length / 30) * 100));
+    }
     const raw = ((mushafSurahId - 1) / 114) * 100;
     return Math.max(1, Math.min(100, Math.round(raw)));
-  }, [mushafSurahId]);
+  }, [mushafSurahId, completedJuz.length]);
 
   return (
     <div className="space-y-4 md:space-y-6" dir="rtl">
@@ -833,6 +882,20 @@ export default function MushafPage() {
             </button>
           </div>
 
+          {/* Line Height Toggle (OLED/Night Readability F4) */}
+          <button
+            type="button"
+            onClick={handleToggleLineHeight}
+            title="تباعد الأسطر"
+            className={`px-2.5 py-1.5 rounded-xl border text-xs font-amiri transition-all ${
+              lineHeightMode === "spacious"
+                ? "bg-emerald-500/15 border-emerald-500/35 text-emerald-300 font-bold"
+                : "bg-slate-800/80 border-white/5 text-slate-300 hover:text-amber-400"
+            }`}
+          >
+            {lineHeightMode === "spacious" ? "تباعد: واسع" : "تباعد: مريح"}
+          </button>
+
           {/* Bookmarks List Button */}
           <button
             onClick={() => setShowBookmarksModal(true)}
@@ -845,22 +908,50 @@ export default function MushafPage() {
         </div>
       </div>
 
-      {/* ── Khatmah Progress Indicator ──────────────────────────────── */}
-      <div className="px-4 py-2 rounded-xl bg-slate-900/40 border border-white/5 flex items-center justify-between gap-4 text-xs text-slate-400 font-amiri">
-        <div className="flex items-center gap-2">
+      {/* ── Khatmah Progress & One-Tap Juz Sync Indicator (F4) ──────── */}
+      <div className="px-4 py-2.5 rounded-xl rehab-glass-subtle flex flex-wrap items-center justify-between gap-3 text-xs text-slate-300 font-amiri">
+        <div className="flex items-center gap-2 flex-wrap">
           <span>📖 الختمة المباركة:</span>
           <span className="text-amber-400 font-bold">
-            سورة {currentSurah.name} ({currentSurah.id} من 114)
+            سورة {currentSurah.name} ({currentSurah.id}/114)
+          </span>
+          <span className="px-2 py-0.5 rounded-full bg-amber-500/12 border border-amber-500/25 text-amber-300 text-[11px] font-bold">
+            {activeJuz.name}
           </span>
         </div>
-        <div className="flex items-center gap-2 flex-1 max-w-xs">
-          <div className="w-full bg-slate-800 rounded-full h-1.5 overflow-hidden">
-            <div
-              className="bg-gradient-to-r from-amber-500 to-emerald-400 h-1.5 rounded-full transition-all duration-500"
-              style={{ width: `${khatmahPercent}%` }}
-            />
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic(30);
+              toggleJuz(activeJuz.juzNumber);
+              showToast(
+                isActiveJuzDone
+                  ? `تم إلغاء إتمام الجزء ${activeJuz.juzNumber} من خطة الختمة`
+                  : `تقبل الله! تم تسجيل إتمام الجزء ${activeJuz.juzNumber} في خطة الختمة ✨`
+              );
+            }}
+            className={`px-3 py-1 rounded-lg text-[11px] font-bold border transition-all active:scale-95 ${
+              isActiveJuzDone
+                ? "bg-emerald-500/20 border-emerald-500/45 text-emerald-300"
+                : "bg-amber-500/12 border-amber-500/30 text-amber-300 hover:bg-amber-500/20"
+            }`}
+          >
+            {isActiveJuzDone
+              ? `✓ الجزء ${activeJuz.juzNumber} مُنجز`
+              : `تسجيل إتمام الجزء ${activeJuz.juzNumber}`}
+          </button>
+          <div className="flex items-center gap-1.5 min-w-[92px]">
+            <div className="w-20 bg-slate-800 rounded-full h-1.5 overflow-hidden">
+              <div
+                className="bg-gradient-to-r from-amber-500 to-emerald-400 h-1.5 rounded-full transition-all duration-500"
+                style={{ width: `${khatmahPercent}%` }}
+              />
+            </div>
+            <span className="text-[10px] font-mono text-slate-400 rehab-tabular">
+              {khatmahPercent}%
+            </span>
           </div>
-          <span className="text-[10px] font-mono text-slate-400">{khatmahPercent}%</span>
         </div>
       </div>
 
@@ -912,7 +1003,7 @@ export default function MushafPage() {
                   سورة {currentSurah.name}
                 </h2>
                 <p className={`text-xs md:text-sm mt-1 font-amiri ${themeStyles.subText}`}>
-                  {currentSurah.type === "meccan" ? "مكية" : "مدنية"} • {currentSurah.ayahCount} آية
+                  {currentSurah.type === "مكية" ? "مكية" : "مدنية"} • {currentSurah.ayahCount} آية
                 </p>
                 {mushafSurahId !== 9 && safePageIndex === 0 && (
                   <p className={`text-xl md:text-2xl font-scheherazade mt-3 ${themeStyles.basmalaText}`}>
@@ -927,7 +1018,7 @@ export default function MushafPage() {
                   className="text-justify leading-loose transition-all duration-200 select-none"
                   style={{
                     fontSize: `${fontSize}px`,
-                    lineHeight: "2.8",
+                    lineHeight: lineHeightMode === "spacious" ? "3.25" : "2.65",
                     textAlignLast: "center",
                   }}
                 >

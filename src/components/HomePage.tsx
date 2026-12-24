@@ -1,10 +1,14 @@
 import { useEffect, useRef, useMemo, useState } from "react";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp, ChevronLeft } from "lucide-react";
+import { Capacitor } from "@capacitor/core";
 import { useAppStore, type Reciter } from "../store/useAppStore";
+import { hasAndroidBridge } from "../store/usePrayerStore";
 import { FAMOUS_RECITERS_ORDERED } from "../data/famousReciters";
-import { ISLAMIC_RADIOS, type RadioStation } from "../data/radios";
+import { ISLAMIC_RADIOS } from "../data/radios";
+import { SURAHS } from "../data/surahs";
 import { APP_RELEASE_INFO } from "../data/changelog";
 import PrayerTimesWidget from "./PrayerTimesWidget";
+import { MushafOpenIcon } from "./IslamicIcons";
 
 /* ── Safe Arabic string constants (zero-literal approach) ── */
 const CAIRO_RADIO_TITLE =
@@ -96,7 +100,21 @@ export default function HomePage() {
   const isRadioMode = useAppStore((s) => s.isRadioMode);
   const isPlaying = useAppStore((s) => s.isPlaying);
   const queue = useAppStore((s) => s.queue);
+  const mushafSurahId = useAppStore((s) => s.mushafSurahId);
+  const mushafPageIndex = useAppStore((s) => s.mushafPageIndex);
+  const setActiveTab = useAppStore((s) => s.setActiveTab);
   const [isChangelogOpen, setIsChangelogOpen] = useState(false);
+
+  // C3: Hide APK download card automatically when running inside the installed Android APK
+  const isRunningInAndroidApp = useMemo(
+    () => hasAndroidBridge() || Capacitor.isNativePlatform(),
+    []
+  );
+
+  const lastReadSurah = useMemo(
+    () => SURAHS.find((s) => s.id === mushafSurahId) ?? SURAHS[0],
+    [mushafSurahId]
+  );
 
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -162,8 +180,9 @@ export default function HomePage() {
 
   return (
     <div className="space-y-6 md:space-y-8">
-      {/* ── Featured Direct Android APK Download Card with Accordion ── */}
-      <div className="w-full relative overflow-hidden rounded-2xl transition-all duration-300 shadow-lg shadow-black/40 border border-amber-500/30 bg-[#0d1420]/95 font-amiri">
+      {/* ── Featured Direct Android APK Download Card (Website only — hidden inside Android APK per C3) ── */}
+      {!isRunningInAndroidApp && (
+      <div className="w-full relative overflow-hidden rounded-2xl transition-all duration-300 shadow-lg shadow-black/40 border border-amber-500/30 rehab-glass-card font-amiri">
         <div className="absolute inset-0 bg-gradient-to-r from-amber-500/5 via-emerald-500/10 to-transparent pointer-events-none" />
 
         {/* Top: Direct Download Link Action */}
@@ -248,9 +267,36 @@ export default function HomePage() {
           </div>
         )}
       </div>
+      )}
 
       {/* ── Prayer Times Widget ─────────────────────────────────── */}
       <PrayerTimesWidget />
+
+      {/* ── F4: Continue Reading Mushaf Card ─────────────────────── */}
+      <button
+        type="button"
+        onClick={() => setActiveTab("mushaf")}
+        dir="rtl"
+        className="w-full text-right rounded-2xl rehab-glass-card p-3.5 sm:p-4 flex items-center justify-between gap-3 group hover:border-amber-400/50 transition-all duration-300"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-gradient-to-br from-emerald-500/20 to-amber-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0 group-hover:scale-105 transition-transform">
+            <MushafOpenIcon className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs sm:text-sm font-bold text-amber-400 font-amiri">
+              استكمل وردك من المصحف الإلكتروني
+            </p>
+            <p className="text-[11px] sm:text-xs text-slate-300/85 mt-0.5 truncate">
+              آخر موضع قراءة: <span className="text-emerald-300 font-semibold font-amiri">سورة {lastReadSurah.name}</span> • الصفحة {mushafPageIndex + 1}
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/12 border border-emerald-500/25 text-emerald-300 text-xs font-amiri font-bold shrink-0 group-hover:bg-emerald-500/20 transition-colors">
+          <span>متابعة</span>
+          <ChevronLeft className="w-3.5 h-3.5" />
+        </div>
+      </button>
 
       {/* ── Cairo Quran Radio ───────────────────────────────────── */}
       <button
@@ -383,11 +429,8 @@ export default function HomePage() {
                 {[1, 2, 3, 4, 5].map((i) => (
                   <div
                     key={i}
-                    className="w-1 bg-emerald-400 rounded-full animate-pulse"
-                    style={{
-                      height: `${Math.random() * 16 + 8}px`,
-                      animationDelay: `${i * 0.1}s`,
-                    }}
+                    className="w-1 bg-emerald-400 rounded-full audio-bar-animate"
+                    style={{ animationDelay: `${i * 0.14}s` }}
                   />
                 ))}
               </div>

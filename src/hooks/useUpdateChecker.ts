@@ -24,6 +24,19 @@ interface UpdateInfo {
   dismiss: () => void;
 }
 
+/** Numeric semver comparison: returns >0 if remote > current, 0 if equal, <0 if older (Fix #16). */
+function compareSemver(remote: string, current: string): number {
+  const rParts = String(remote).replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  const cParts = String(current).replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  const len = Math.max(rParts.length, cParts.length);
+  for (let i = 0; i < len; i++) {
+    const r = rParts[i] ?? 0;
+    const c = cParts[i] ?? 0;
+    if (r !== c) return r - c;
+  }
+  return 0;
+}
+
 export function useUpdateChecker(): UpdateInfo {
   const [newVersion, setNewVersion] = useState<string | null>(null);
   const [apkUrl, setApkUrl] = useState<string | null>(null);
@@ -45,9 +58,9 @@ export function useUpdateChecker(): UpdateInfo {
 
         if (!data.version || !mounted) return;
 
-        // Simple semver comparison: "1.0.6" > "1.0.5"
+        // Numeric semver comparison so "1.10.0" > "1.9.0" works accurately
         const current = typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.0.0";
-        if (data.version > current) {
+        if (compareSemver(data.version, current) > 0) {
           setNewVersion(data.version);
           setApkUrl(data.apkUrl ?? null);
           setReleaseNotes(data.releaseNotes ?? null);

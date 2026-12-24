@@ -27,7 +27,53 @@ import { Capacitor } from "@capacitor/core";
 
 /* ----------------------------- Platform flag ------------------------------ */
 
-export const isAndroid = Capacitor.getPlatform() === "android";
+export function hasAndroidBridge(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    Boolean((window as any).AndroidBridge || (window as any).AndroidAudioBridge)
+  );
+}
+
+export const isAndroid =
+  Capacitor.getPlatform() === "android" || hasAndroidBridge();
+
+function getAndroidBridge(): any {
+  if (typeof window === "undefined") return null;
+  return (window as any).AndroidBridge || null;
+}
+
+const CANONICAL_PRAYERS: PrayerName[] = ["fajr", "dhuhr", "asr", "maghrib", "isha"];
+
+function readInitialEnabledPrayers(): Record<PrayerName, boolean> {
+  const defaults: Record<PrayerName, boolean> = {
+    fajr: true,
+    dhuhr: true,
+    asr: true,
+    maghrib: true,
+    isha: true,
+  };
+  try {
+    const bridge = getAndroidBridge();
+    if (bridge?.getAllPrayerSoundStates) {
+      const raw = bridge.getAllPrayerSoundStates();
+      if (raw) {
+        const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+        for (const p of CANONICAL_PRAYERS) {
+          if (typeof parsed[p] === "boolean") {
+            defaults[p] = parsed[p];
+          }
+        }
+        return defaults;
+      }
+    }
+    if (bridge?.isPrayerSoundEnabled) {
+      for (const p of CANONICAL_PRAYERS) {
+        defaults[p] = Boolean(bridge.isPrayerSoundEnabled(p));
+      }
+    }
+  } catch (_) {}
+  return defaults;
+}
 
 /* ------------------------------- Data model ------------------------------- */
 
@@ -116,32 +162,78 @@ const NOTIFICATION_IDS: Record<PrayerName, number> = {
 
 /* ---------------------------- Muadhin catalog ----------------------------- */
 
+/** Unified 7-Muezzin catalog matching Android MuezzinCatalog.kt canonical IDs (Fix #4) */
 export const MUADHIN_OPTIONS: Muadhin[] = [
   {
-    id: "abdul-basit",
-    name: "\u0627\u0644\u0634\u064A\u062E \u0639\u0628\u062F \u0627\u0644\u0628\u0627\u0633\u0637 \u0639\u0628\u062F \u0627\u0644\u0635\u0645\u062F",
-    previewUrl: "/audio/athan_abdul_basit.mp3",
-    nativeSound: "athan_abdul_basit",
+    id: "makkah_ali_mulla",
+    name: "أذان مكة المكرمة (الشيخ علي ملا)",
+    previewUrl:
+      "https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Ali_Ibn_Ahmad_Mala_1_-_Al_Haram_Al_Maki_(%D8%B9%D9%84%D9%8A_%D8%A8%D9%86_%D8%A3%D8%AD%D9%85%D8%AF_%D9%85%D9%84%D8%A7_-_%D8%A7%D9%84%D8%AD%D8%B1%D9%85_%D8%A7%D9%84%D9%85%D9%83%D9%8A).mp3",
+    nativeSound: "athan_makkah",
   },
   {
-    id: "mustafa-ismail",
-    name: "\u0627\u0644\u0634\u064A\u062E \u0645\u0635\u0637\u0641\u0649 \u0625\u0633\u0645\u0627\u0639\u064A\u0644",
-    previewUrl: "/audio/athan_mustafa_ismail.mp3",
-    nativeSound: "athan_mustafa_ismail",
-  },
-  {
-    id: "masjid-nabawi",
-    name: "\u0623\u0630\u0627\u0646 \u0627\u0644\u0645\u0633\u062C\u062F \u0627\u0644\u0646\u0628\u0648\u064A",
+    id: "madinah",
+    name: "أذان المدينة المنورة",
     previewUrl: "/audio/athan_madinah.mp3",
     nativeSound: "athan_madinah",
   },
   {
-    id: "masjid-aqsa",
-    name: "\u0623\u0630\u0627\u0646 \u0627\u0644\u0645\u0633\u062C\u062F \u0627\u0644\u0623\u0642\u0635\u0649",
+    id: "al_aqsa",
+    name: "أذان المسجد الأقصى المبارك",
     previewUrl: "/audio/athan_aqsa.mp3",
     nativeSound: "athan_aqsa",
   },
+  {
+    id: "abdul_basit",
+    name: "الشيخ عبد الباسط عبد الصمد",
+    previewUrl: "/audio/athan_abdul_basit.mp3",
+    nativeSound: "athan_abdul_basit",
+  },
+  {
+    id: "mishary_alafasy",
+    name: "الشيخ مشاري راشد العفاسي",
+    previewUrl:
+      "https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Mishary_Al_Afasy_-_HQ_(%D9%85%D8%B4%D8%A7%D8%B1%D9%8A_%D8%A7%D9%84%D8%B9%D9%81%D8%A7%D8%B3%D9%8A).mp3",
+    nativeSound: "athan_mishary",
+  },
+  {
+    id: "nasser_alqatami",
+    name: "الشيخ ناصر القطامي",
+    previewUrl:
+      "https://raw.githubusercontent.com/Kiwifu/adhan-mp3/main/Nasser_Al_Qatami_-_HQ_(%D9%86%D8%A7%D8%B5%D8%B1_%D8%A7%D9%84%D9%82%D8%B7%D8%A7%D9%85%D9%8A).mp3",
+    nativeSound: "athan_nasser",
+  },
+  {
+    id: "mustafa_ismail",
+    name: "الشيخ مصطفى إسماعيل",
+    previewUrl: "/audio/athan_mustafa_ismail.mp3",
+    nativeSound: "athan_mustafa_ismail",
+  },
 ];
+
+const LEGACY_MUADHIN_MAP: Record<string, string> = {
+  "abdul-basit": "abdul_basit",
+  "mustafa-ismail": "mustafa_ismail",
+  "masjid-nabawi": "madinah",
+  "masjid-aqsa": "al_aqsa",
+};
+
+export function normalizeMuadhinId(id?: string | null): string {
+  if (!id) return MUADHIN_OPTIONS[0].id;
+  const mapped = LEGACY_MUADHIN_MAP[id] ?? id;
+  return MUADHIN_OPTIONS.some((m) => m.id === mapped) ? mapped : MUADHIN_OPTIONS[0].id;
+}
+
+function readInitialSelectedMuadhinId(): string {
+  try {
+    const bridge = getAndroidBridge();
+    if (typeof bridge?.getSelectedMuezzin === "function") {
+      const nativeId = bridge.getSelectedMuezzin();
+      if (nativeId) return normalizeMuadhinId(String(nativeId));
+    }
+  } catch (_) {}
+  return MUADHIN_OPTIONS[0].id;
+}
 
 /* ------------------------------ Store shape ------------------------------- */
 
@@ -199,7 +291,8 @@ interface PrayerState {
   previewMuadhin: (id: string) => Promise<void>;
   stopPreview: () => void;
   setNotificationsEnabled: (enabled: boolean) => Promise<void>;
-  togglePrayer: (prayer: PrayerName, enabled: boolean) => Promise<void>;
+  togglePrayer: (prayer: PrayerName, enabled?: boolean) => Promise<void>;
+  syncFromNativeBridge: () => void;
   scheduleAthanNotifications: (times: PrayerTimes) => Promise<void>;
   cancelAllAthanNotifications: () => Promise<void>;
 
@@ -209,16 +302,16 @@ interface PrayerState {
 
 /* --------------------------- Internal helpers ----------------------------- */
 
-/** Lazily loads the native plugin only on Android. */
+/** Lazily loads the native plugin only when running inside Capacitor Android host. */
 async function getLocalNotifications() {
-  if (!isAndroid) return null;
+  if (!Capacitor.isNativePlatform()) return null;
   const mod = await import("@capacitor/local-notifications");
   return mod.LocalNotifications;
 }
 
-/** Lazily loads the native Geolocation plugin only on Android. */
+/** Lazily loads the native Geolocation plugin only when running inside Capacitor Android host. */
 async function getGeolocation() {
-  if (!isAndroid) return null;
+  if (!Capacitor.isNativePlatform()) return null;
   const mod = await import("@capacitor/geolocation");
   return mod.Geolocation;
 }
@@ -296,15 +389,9 @@ export const usePrayerStore = create<PrayerState>()(
       initialized: false,
       isPreviewing: false,
       previewingId: null,
-      selectedMuadhinId: MUADHIN_OPTIONS[0].id,
-      notificationsEnabled: false,
-      enabledPrayers: {
-        fajr: true,
-        dhuhr: true,
-        asr: true,
-        maghrib: true,
-        isha: true,
-      },
+      selectedMuadhinId: readInitialSelectedMuadhinId(),
+      notificationsEnabled: true,
+      enabledPrayers: readInitialEnabledPrayers(),
 
       coordinates: null,
       prayerTimes: null,
@@ -318,16 +405,93 @@ export const usePrayerStore = create<PrayerState>()(
       isFetchingTimes: false,
       fetchError: null,
 
+      syncFromNativeBridge: () => {
+        try {
+          const bridge = getAndroidBridge();
+          if (!bridge) return;
+
+          const nextEnabled: Record<PrayerName, boolean> = {
+            ...get().enabledPrayers,
+          };
+          let changed = false;
+
+          if (typeof bridge.getAllPrayerSoundStates === "function") {
+            const raw = bridge.getAllPrayerSoundStates();
+            if (raw) {
+              const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+              for (const p of CANONICAL_PRAYERS) {
+                if (typeof parsed[p] === "boolean" && nextEnabled[p] !== parsed[p]) {
+                  nextEnabled[p] = parsed[p];
+                  changed = true;
+                }
+              }
+            }
+          } else if (typeof bridge.isPrayerSoundEnabled === "function") {
+            for (const p of CANONICAL_PRAYERS) {
+              const val = Boolean(bridge.isPrayerSoundEnabled(p));
+              if (nextEnabled[p] !== val) {
+                nextEnabled[p] = val;
+                changed = true;
+              }
+            }
+          }
+
+          let masterEnabled = get().notificationsEnabled;
+          if (typeof bridge.isAthanMasterEnabled === "function") {
+            const nativeMaster = Boolean(bridge.isAthanMasterEnabled());
+            if (masterEnabled !== nativeMaster) {
+              masterEnabled = nativeMaster;
+              changed = true;
+            }
+          }
+
+          let selectedMuadhinId = normalizeMuadhinId(get().selectedMuadhinId);
+          if (selectedMuadhinId !== get().selectedMuadhinId) {
+            changed = true;
+          }
+          if (typeof bridge.getSelectedMuezzin === "function") {
+            const nativeMuezzin = normalizeMuadhinId(String(bridge.getSelectedMuezzin() || ""));
+            if (selectedMuadhinId !== nativeMuezzin) {
+              selectedMuadhinId = nativeMuezzin;
+              changed = true;
+            }
+          }
+
+          if (changed) {
+            set({
+              enabledPrayers: nextEnabled,
+              notificationsEnabled: masterEnabled,
+              selectedMuadhinId,
+              isAndroid: true,
+            });
+          } else if (!get().isAndroid) {
+            set({ isAndroid: true });
+          }
+        } catch (err) {
+          console.warn("[usePrayerStore] syncFromNativeBridge error:", err);
+        }
+      },
+
       /* --------------------------------------------------------------------
        * initPrayerFeatures  (Android only)
        * Full automated lifecycle:
        *   permissions -> channel -> geolocation -> fetch -> schedule.
        * ------------------------------------------------------------------ */
       initPrayerFeatures: async () => {
-        if (!isAndroid || get().initialized) return;
+        get().syncFromNativeBridge();
+        if (get().initialized) return;
+
+        // When running inside Native Android WebView (window.AndroidBridge), native Kotlin manages alarms/notifications
+        if (!Capacitor.isNativePlatform()) {
+          set({ initialized: true });
+          return;
+        }
 
         const LocalNotifications = await getLocalNotifications();
-        if (!LocalNotifications) return;
+        if (!LocalNotifications) {
+          set({ initialized: true });
+          return;
+        }
 
         try {
           const perm = await LocalNotifications.requestPermissions();
@@ -504,10 +668,19 @@ export const usePrayerStore = create<PrayerState>()(
        * notifications use the new sound, and re-schedules with cached times.
        * ------------------------------------------------------------------ */
       setSelectedMuadhin: async (id) => {
-        if (!MUADHIN_OPTIONS.some((m) => m.id === id)) return;
-        set({ selectedMuadhinId: id });
+        const normalizedId = normalizeMuadhinId(id);
+        set({ selectedMuadhinId: normalizedId });
 
-        if (!isAndroid) return;
+        try {
+          const bridge = getAndroidBridge();
+          if (typeof bridge?.setSelectedMuezzin === "function") {
+            bridge.setSelectedMuezzin(normalizedId);
+          }
+        } catch (err) {
+          console.warn("[usePrayerStore] bridge setSelectedMuezzin error:", err);
+        }
+
+        if (!Capacitor.isNativePlatform()) return;
         const LocalNotifications = await getLocalNotifications();
         if (!LocalNotifications) return;
 
@@ -541,9 +714,9 @@ export const usePrayerStore = create<PrayerState>()(
        * Plays a short in-app sample of the athan voice.
        * ------------------------------------------------------------------ */
       previewMuadhin: async (id) => {
-        // Preview works on all platforms — uses web-accessible /audio/ paths.
-
-        const muadhin = MUADHIN_OPTIONS.find((m) => m.id === id);
+        // Preview works on all platforms — uses web-accessible /audio/ or CDN paths.
+        const normalizedId = normalizeMuadhinId(id);
+        const muadhin = MUADHIN_OPTIONS.find((m) => m.id === normalizedId);
         if (!muadhin) return;
 
         get().stopPreview();
@@ -553,7 +726,7 @@ export const usePrayerStore = create<PrayerState>()(
           previewAudio.onended = () =>
             set({ isPreviewing: false, previewingId: null });
           await previewAudio.play();
-          set({ isPreviewing: true, previewingId: id });
+          set({ isPreviewing: true, previewingId: normalizedId });
         } catch (err) {
           console.error("[usePrayerStore] preview failed:", err);
           set({ isPreviewing: false, previewingId: null });
@@ -574,7 +747,17 @@ export const usePrayerStore = create<PrayerState>()(
        * ------------------------------------------------------------------ */
       setNotificationsEnabled: async (enabled) => {
         set({ notificationsEnabled: enabled });
-        if (!isAndroid) return;
+
+        try {
+          const bridge = getAndroidBridge();
+          if (bridge?.setAthanMasterEnabled) {
+            bridge.setAthanMasterEnabled(enabled);
+          }
+        } catch (err) {
+          console.warn("[usePrayerStore] bridge setAthanMasterEnabled error:", err);
+        }
+
+        if (!Capacitor.isNativePlatform()) return;
 
         if (!enabled) {
           await get().cancelAllAthanNotifications();
@@ -591,12 +774,28 @@ export const usePrayerStore = create<PrayerState>()(
       },
 
       togglePrayer: async (prayer, enabled) => {
+        const cleanPrayer = prayer.toLowerCase() as PrayerName;
+        const currentVal = get().enabledPrayers[cleanPrayer] ?? true;
+        const nextVal = typeof enabled === "boolean" ? enabled : !currentVal;
+
         set((s) => ({
-          enabledPrayers: { ...s.enabledPrayers, [prayer]: enabled },
+          enabledPrayers: { ...s.enabledPrayers, [cleanPrayer]: nextVal },
         }));
 
-        // Reflect the toggle immediately in the queued native alarms.
-        if (!isAndroid) return;
+        // Synchronize immediately with Native Android SharedPreferences & Countdown Notification
+        try {
+          const bridge = getAndroidBridge();
+          if (bridge?.setPrayerSoundEnabled) {
+            bridge.setPrayerSoundEnabled(cleanPrayer, nextVal);
+          } else if (bridge?.togglePrayerSound && typeof enabled !== "boolean") {
+            bridge.togglePrayerSound(cleanPrayer);
+          }
+        } catch (err) {
+          console.warn("[usePrayerStore] bridge setPrayerSoundEnabled error:", err);
+        }
+
+        // Reflect the toggle immediately in the queued Capacitor notifications if used.
+        if (!Capacitor.isNativePlatform()) return;
         const times = get().prayerTimes;
         if (times && get().notificationsEnabled) {
           await get().scheduleAthanNotifications(times);
@@ -610,7 +809,7 @@ export const usePrayerStore = create<PrayerState>()(
        * even when the app is closed.
        * ------------------------------------------------------------------ */
       scheduleAthanNotifications: async (times) => {
-        if (!isAndroid || !get().notificationsEnabled) return;
+        if (!Capacitor.isNativePlatform() || !get().notificationsEnabled) return;
 
         const LocalNotifications = await getLocalNotifications();
         if (!LocalNotifications) return;
@@ -660,7 +859,7 @@ export const usePrayerStore = create<PrayerState>()(
       },
 
       cancelAllAthanNotifications: async () => {
-        if (!isAndroid) return;
+        if (!Capacitor.isNativePlatform()) return;
         const LocalNotifications = await getLocalNotifications();
         if (!LocalNotifications) return;
 
@@ -675,9 +874,13 @@ export const usePrayerStore = create<PrayerState>()(
       },
 
       /* ------------------------------- Selectors ------------------------- */
-      getSelectedMuadhin: () =>
-        MUADHIN_OPTIONS.find((m) => m.id === get().selectedMuadhinId) ??
-        MUADHIN_OPTIONS[0],
+      getSelectedMuadhin: () => {
+        const normalizedId = normalizeMuadhinId(get().selectedMuadhinId);
+        return (
+          MUADHIN_OPTIONS.find((m) => m.id === normalizedId) ??
+          MUADHIN_OPTIONS[0]
+        );
+      },
     }),
     {
       name: "rehaballah-prayer-store",
@@ -696,6 +899,84 @@ export const usePrayerStore = create<PrayerState>()(
         qiblaDistanceKm: s.qiblaDistanceKm,
         prayerTimesDate: s.prayerTimesDate,
       }),
+      onRehydrateStorage: () => (state) => {
+        if (state) {
+          state.syncFromNativeBridge();
+        }
+      },
     }
   )
 );
+
+// Real-time synchronization listeners for Athan mute state changes from Native Android (Notification or Sheet)
+if (typeof window !== "undefined") {
+  window.addEventListener("rehab-athan-mute-changed", ((event: CustomEvent<any>) => {
+    try {
+      const detail = typeof event.detail === "string" ? JSON.parse(event.detail) : event.detail;
+      if (!detail) return;
+      const state = usePrayerStore.getState();
+      const updated = { ...state.enabledPrayers };
+      let changed = false;
+
+      if (detail.allStates && typeof detail.allStates === "object") {
+        for (const p of CANONICAL_PRAYERS) {
+          if (typeof detail.allStates[p] === "boolean" && updated[p] !== detail.allStates[p]) {
+            updated[p] = detail.allStates[p];
+            changed = true;
+          }
+        }
+      } else if (typeof detail.prayerId === "string" && typeof detail.enabled === "boolean") {
+        const key = detail.prayerId.toLowerCase() as PrayerName;
+        if (CANONICAL_PRAYERS.includes(key) && updated[key] !== detail.enabled) {
+          updated[key] = detail.enabled;
+          changed = true;
+        }
+      }
+
+      if (changed) {
+        usePrayerStore.setState({ enabledPrayers: updated });
+      }
+    } catch (err) {
+      console.warn("[usePrayerStore] rehab-athan-mute-changed parse error:", err);
+    }
+  }) as EventListener);
+
+  window.addEventListener("rehab-athan-settings-changed", ((event: CustomEvent<any>) => {
+    try {
+      const detail = typeof event.detail === "string" ? JSON.parse(event.detail) : event.detail;
+      if (!detail) return;
+      const patch: Partial<PrayerState> = {};
+      if (typeof detail.athanEnabled === "boolean") {
+        patch.notificationsEnabled = detail.athanEnabled;
+      }
+      if (typeof detail.selectedMuezzin === "string" && detail.selectedMuezzin.trim()) {
+        patch.selectedMuadhinId = normalizeMuadhinId(detail.selectedMuezzin);
+      }
+      if (detail.prayerStates && typeof detail.prayerStates === "object") {
+        const nextEnabled = { ...usePrayerStore.getState().enabledPrayers };
+        for (const p of CANONICAL_PRAYERS) {
+          if (typeof detail.prayerStates[p] === "boolean") {
+            nextEnabled[p] = detail.prayerStates[p];
+          }
+        }
+        patch.enabledPrayers = nextEnabled;
+      }
+      if (Object.keys(patch).length > 0) {
+        usePrayerStore.setState(patch);
+      }
+    } catch (_) {}
+  }) as EventListener);
+
+  const handleResumeSync = () => {
+    usePrayerStore.getState().syncFromNativeBridge();
+    usePrayerStore.getState().fetchPrayerTimesWeb();
+  };
+
+  window.addEventListener("rehab-app-resumed", handleResumeSync);
+  window.addEventListener("rehab-day-changed", handleResumeSync);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      handleResumeSync();
+    }
+  });
+}
