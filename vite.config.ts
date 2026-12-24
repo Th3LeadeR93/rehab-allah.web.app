@@ -16,7 +16,7 @@ export default defineConfig({
     },
   },
   define: {
-    __APP_VERSION__: JSON.stringify("1.5.9"),
+    __APP_VERSION__: JSON.stringify("1.5.10"),
   },
   build: {
     chunkSizeWarningLimit: 600,

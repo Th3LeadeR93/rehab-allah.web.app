@@ -6,12 +6,12 @@ export interface ChangelogHighlight {
 }
 
 export const APP_RELEASE_INFO = {
-  version: "1.5.9",
-  versionCode: 33,
+  version: "1.5.10",
+  versionCode: 34,
   sizeText: "23.9 ميجابايت",
-  apkUrl: "https://github.com/Th3LeadeR93/rehab-allah.web.app/releases/download/v1.5.9/rehab-allah-v1.5.9.apk",
-  apkFileName: "rehab-allah-v1.5.9.apk",
-  releaseTitle: "سجل ميزات وتحديثات الإصدار 1.5.9",
+  apkUrl: "https://github.com/Th3LeadeR93/rehab-allah.web.app/releases/download/v1.5.10/rehab-allah-v1.5.10.apk",
+  apkFileName: "rehab-allah-v1.5.10.apk",
+  releaseTitle: "سجل ميزات وتحديثات الإصدار 1.5.10",
   highlights: [
     {
       id: "daily_audio_dua",
