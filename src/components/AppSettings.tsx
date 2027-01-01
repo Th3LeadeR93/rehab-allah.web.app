@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Settings, Bell, Volume2, VolumeX, Moon, Play, Clock, Sparkles } from "lucide-react";
+import { Settings, Bell, Volume2, VolumeX, Moon, Clock } from "lucide-react";
 import { useSettingsStore, type AppTheme } from "../store/useSettingsStore";
 import { usePrayerStore, type PrayerName } from "../store/usePrayerStore";
 import { triggerHaptic } from "../utils/haptics";
@@ -33,38 +33,6 @@ const FONT_TITLE = "\u062D\u062C\u0645 \u0627\u0644\u062E\u0637";
 const FONT_PREVIEW = "\u0628\u0650\u0633\u0652\u0645\u0650 \u0627\u0644\u0644\u0647\u0650 \u0627\u0644\u0631\u0651\u064E\u062D\u0652\u0645\u064E\u0646\u0650 \u0627\u0644\u0631\u0651\u064E\u062D\u0650\u064A\u0645\u0650";
 const WAKE_LOCK_TITLE = "\u0625\u0628\u0642\u0627\u0621 \u0627\u0644\u0634\u0627\u0634\u0629 \u0645\u0636\u064A\u0626\u0629";
 const WAKE_LOCK_DESC = "\u0645\u0646\u0639 \u0627\u0644\u0634\u0627\u0634\u0629 \u0645\u0646 \u0627\u0644\u0625\u0637\u0641\u0627\u0621 \u0623\u062B\u0646\u0627\u0621 \u0627\u0644\u0642\u0631\u0627\u0621\u0629";
-
-interface DailyDuaBridgeSettings {
-  enabled: boolean;
-  maghribIshaTime: string;
-  beforeFajrTime: string;
-}
-
-const DEFAULT_DAILY_DUA_SETTINGS: DailyDuaBridgeSettings = {
-  enabled: true,
-  maghribIshaTime: "7:00 م",
-  beforeFajrTime: "3:30 ص",
-};
-
-function normalizeDailyDuaSettings(raw: any): DailyDuaBridgeSettings {
-  if (!raw) return DEFAULT_DAILY_DUA_SETTINGS;
-  try {
-    const obj = typeof raw === "string" ? JSON.parse(raw) : raw;
-    return {
-      enabled: typeof obj.enabled === "boolean" ? obj.enabled : true,
-      maghribIshaTime:
-        typeof obj.maghribIshaTime === "string" && obj.maghribIshaTime.trim()
-          ? obj.maghribIshaTime
-          : DEFAULT_DAILY_DUA_SETTINGS.maghribIshaTime,
-      beforeFajrTime:
-        typeof obj.beforeFajrTime === "string" && obj.beforeFajrTime.trim()
-          ? obj.beforeFajrTime
-          : DEFAULT_DAILY_DUA_SETTINGS.beforeFajrTime,
-    };
-  } catch {
-    return DEFAULT_DAILY_DUA_SETTINGS;
-  }
-}
 
 interface AzkarBridgeSettings {
   enabled: boolean;
@@ -106,7 +74,7 @@ const SLEEP_TIMEOUT_OPTIONS = [
   { value: 120, label: "ساعتان" },
   { value: 180, label: "3 ساعات" },
   { value: 240, label: "4 ساعات" },
-  { value: 0, label: "معطل" },
+  { value: 360, label: "6 ساعات" },
 ];
 
 const DEFAULT_AZKAR_SETTINGS: AzkarBridgeSettings = {
@@ -143,6 +111,15 @@ function normalizeAzkarSettings(raw: any): AzkarBridgeSettings {
       endM = parseInt(parts[1], 10) || 0;
     }
 
+    const rawSleepTimeout = typeof obj.sleepTimeoutMinutes === "number" ? obj.sleepTimeoutMinutes : 120;
+    const isLegacyDisabledTimeout = rawSleepTimeout === 0;
+    const normalizedSmartSleep = isLegacyDisabledTimeout
+      ? false
+      : typeof obj.smartSleepDnd === "boolean"
+        ? obj.smartSleepDnd
+        : true;
+    const normalizedTimeout = isLegacyDisabledTimeout ? 120 : rawSleepTimeout;
+
     return {
       enabled: typeof obj.enabled === "boolean" ? obj.enabled : true,
       intervalHours: typeof obj.intervalHours === "number" ? obj.intervalHours : 1,
@@ -152,8 +129,8 @@ function normalizeAzkarSettings(raw: any): AzkarBridgeSettings {
       quietHoursStartMinute: typeof startM === "number" ? startM : 0,
       quietHoursEndHour: typeof endH === "number" ? endH : 6,
       quietHoursEndMinute: typeof endM === "number" ? endM : 0,
-      smartSleepDnd: typeof obj.smartSleepDnd === "boolean" ? obj.smartSleepDnd : true,
-      sleepTimeoutMinutes: typeof obj.sleepTimeoutMinutes === "number" ? obj.sleepTimeoutMinutes : 120,
+      smartSleepDnd: normalizedSmartSleep,
+      sleepTimeoutMinutes: normalizedTimeout,
     };
   } catch {
     return DEFAULT_AZKAR_SETTINGS;
@@ -169,6 +146,34 @@ function formatTimeHHMM(hour?: number, minute?: number): string {
 function parseHHMM(timeStr: string): { hour: number; minute: number } {
   const [h, m] = timeStr.split(":").map((v) => parseInt(v, 10) || 0);
   return { hour: h, minute: m };
+}
+
+function formatArabic12hCompact(hour?: number, minute?: number): string {
+  const h = typeof hour === "number" ? hour : 0;
+  const m = typeof minute === "number" ? minute : 0;
+  const period = h < 12 ? "ص" : "م";
+  const displayH = h === 0 ? 12 : h > 12 ? h - 12 : h;
+  return `${displayH}:${String(m).padStart(2, "0")} ${period}`;
+}
+
+function isTimeInQuietWindow(
+  startHour?: number,
+  startMinute?: number,
+  endHour?: number,
+  endMinute?: number,
+  now: Date = new Date()
+): boolean {
+  const sH = typeof startHour === "number" ? startHour : 23;
+  const sM = typeof startMinute === "number" ? startMinute : 0;
+  const eH = typeof endHour === "number" ? endHour : 6;
+  const eM = typeof endMinute === "number" ? endMinute : 0;
+  const startMins = sH * 60 + sM;
+  const endMins = eH * 60 + eM;
+  if (startMins === endMins) return false;
+  const nowMins = now.getHours() * 60 + now.getMinutes();
+  return startMins < endMins
+    ? nowMins >= startMins && nowMins < endMins
+    : nowMins >= startMins || nowMins < endMins;
 }
 
 export default function AppSettings() {
@@ -196,6 +201,23 @@ export default function AppSettings() {
     return DEFAULT_AZKAR_SETTINGS;
   });
   const [testAlertTriggered, setTestAlertTriggered] = useState(false);
+  const [quietClockTick, setQuietClockTick] = useState(0);
+
+  useEffect(() => {
+    if (!azkarSettings.nightSilence) return;
+    const id = setInterval(() => setQuietClockTick((t) => t + 1), 30_000);
+    return () => clearInterval(id);
+  }, [azkarSettings.nightSilence]);
+
+  const isQuietHoursActiveNow =
+    azkarSettings.nightSilence &&
+    quietClockTick >= 0 &&
+    isTimeInQuietWindow(
+      azkarSettings.quietHoursStartHour,
+      azkarSettings.quietHoursStartMinute,
+      azkarSettings.quietHoursEndHour,
+      azkarSettings.quietHoursEndMinute
+    );
 
   useEffect(() => {
     syncFromNativeBridge();
@@ -217,61 +239,6 @@ export default function AppSettings() {
     window.addEventListener("rehab-azkar-settings-changed", handleSettingsChanged);
     return () => window.removeEventListener("rehab-azkar-settings-changed", handleSettingsChanged);
   }, []);
-
-  // Daily Audio Dua (dua_ramadan) Bridge state
-  const [dailyDuaSettings, setDailyDuaSettings] = useState<DailyDuaBridgeSettings>(() => {
-    try {
-      const raw = (window as any).AndroidBridge?.getDailyDuaSettings?.();
-      if (raw) return normalizeDailyDuaSettings(raw);
-    } catch (_) {}
-    try {
-      const local = localStorage.getItem("rehab_daily_dua_settings");
-      if (local) return normalizeDailyDuaSettings(local);
-    } catch (_) {}
-    return DEFAULT_DAILY_DUA_SETTINGS;
-  });
-  const [dailyDuaTestTriggered, setDailyDuaTestTriggered] = useState(false);
-
-  useEffect(() => {
-    try {
-      const raw = (window as any).AndroidBridge?.getDailyDuaSettings?.();
-      if (raw) setDailyDuaSettings(normalizeDailyDuaSettings(raw));
-    } catch (_) {}
-
-    const handleDailyDuaChanged = (e: Event) => {
-      const customEvent = e as CustomEvent<any>;
-      if (customEvent.detail) {
-        setDailyDuaSettings(normalizeDailyDuaSettings(customEvent.detail));
-      }
-    };
-    window.addEventListener("rehab-daily-dua-settings-changed", handleDailyDuaChanged);
-    return () => window.removeEventListener("rehab-daily-dua-settings-changed", handleDailyDuaChanged);
-  }, []);
-
-  const handleToggleDailyDua = (enabled: boolean) => {
-    triggerHaptic(25);
-    setDailyDuaSettings((prev) => {
-      const next = { ...prev, enabled };
-      try {
-        localStorage.setItem("rehab_daily_dua_settings", JSON.stringify(next));
-      } catch (_) {}
-      try {
-        (window as any).AndroidBridge?.setDailyDuaEnabled?.(enabled);
-      } catch (_) {}
-      return next;
-    });
-  };
-
-  const handleTestDailyDua = () => {
-    triggerHaptic(30);
-    try {
-      if ((window as any).AndroidBridge?.triggerTestDailyDua) {
-        (window as any).AndroidBridge.triggerTestDailyDua();
-        setDailyDuaTestTriggered(true);
-        setTimeout(() => setDailyDuaTestTriggered(false), 3500);
-      }
-    } catch (_) {}
-  };
 
   // Countdown Notification Bridge state
   const [countdownNotificationEnabled, setCountdownNotificationEnabled] = useState(true);
@@ -418,73 +385,23 @@ export default function AppSettings() {
       {/* ── Mosque Silent Mode (30-min Auto-Restore) ───── */}
       <MosqueModeToggleCard />
 
-      {/* ── Daily Audio Dua Card (Maghrib–Isha Midpoint & 60m Before Fajr) ───── */}
-      <div className="rounded-2xl rehab-glass-card p-5 md:p-6 space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
-              <Sparkles className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-amber-400 font-amiri">
-                الدعاء الصوتي اليومي 🤲
-              </h3>
-              <p className="text-xs text-slate-400 mt-0.5">
-                دعاء صوتي مبارك يُذاع تلقائياً مرتين يومياً: منتصف ما بين المغرب والعشاء ({dailyDuaSettings.maghribIshaTime}) وقبل أذان الفجر بساعة ({dailyDuaSettings.beforeFajrTime})
-              </p>
-            </div>
-          </div>
-          <label className="relative inline-flex items-center cursor-pointer shrink-0">
-            <input
-              type="checkbox"
-              checked={dailyDuaSettings.enabled}
-              onChange={(e) => handleToggleDailyDua(e.target.checked)}
-              className="sr-only peer"
-            />
-            <div className="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500" />
-          </label>
-        </div>
-
-        {dailyDuaSettings.enabled && typeof window !== "undefined" && (window as any).AndroidBridge && (
-          <div className="pt-2 border-t border-white/5">
-            <button
-              type="button"
-              onClick={handleTestDailyDua}
-              disabled={dailyDuaTestTriggered}
-              className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold font-amiri flex items-center justify-center gap-2 transition-all ${
-                dailyDuaTestTriggered
-                  ? "bg-emerald-500/20 border border-emerald-500/40 text-emerald-300"
-                  : "bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300"
-              }`}
-            >
-              <Play className="w-3.5 h-3.5" />
-              <span>
-                {dailyDuaTestTriggered
-                  ? "جاري تشغيل الدعاء الصوتي الآن 🤲"
-                  : "تجربة الدعاء الصوتي الآن"}
-              </span>
-            </button>
-          </div>
-        )}
-      </div>
-
       {/* ── Persistent Prayer Countdown Notification Card (Android & Native Bridge) ───── */}
-      <div className="rounded-2xl border border-amber-500/20 bg-slate-900/60 p-5 md:p-6 space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
+      <div className="rounded-2xl border border-amber-500/20 bg-slate-900/60 p-5 md:p-6 space-y-3 text-right" dir="rtl">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 flex-1 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
               <Clock className="w-5 h-5" />
             </div>
-            <div>
-              <h3 className="text-base font-bold text-amber-400 font-amiri">
+            <div className="text-right flex-1 min-w-0">
+              <h3 className="text-base font-bold text-amber-400 font-amiri text-right">
                 إشعار مواقيت الصلاة المستمر (شريط الحالة)
               </h3>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="text-xs text-slate-400 mt-0.5 text-right leading-relaxed">
                 عد تنازلي حي للصلاة القادمة ثابت في شريط الحالة مع أزرار الإنجاز السريع والمصحف
               </p>
             </div>
           </div>
-          <label className="relative inline-flex items-center cursor-pointer">
+          <label className="relative inline-flex items-center cursor-pointer shrink-0">
             <input
               type="checkbox"
               checked={countdownNotificationEnabled}
@@ -497,22 +414,22 @@ export default function AppSettings() {
       </div>
 
       {/* ── Periodic Azkar Settings Card (Android & Native Bridge) ───── */}
-      <div className="rounded-2xl border border-amber-500/20 bg-slate-900/60 p-5 md:p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
+      <div className="rounded-2xl border border-amber-500/20 bg-slate-900/60 p-5 md:p-6 space-y-4 text-right" dir="rtl">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 flex-1 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 shrink-0">
               <Bell className="w-5 h-5" />
             </div>
-            <div>
-              <h3 className="text-base font-bold text-amber-400 font-amiri">
-                التذكير الدوري بالأذكار (تنبيهات صوتية)
+            <div className="text-right flex-1 min-w-0">
+              <h3 className="text-base font-bold text-amber-400 font-amiri text-right">
+                تذكير الأذكار التلقائي
               </h3>
-              <p className="text-xs text-slate-400 mt-0.5">
-                تنبيهات بأذكار مأثورة بالصوت البشري الطبيعي في أوقات منتظمة
+              <p className="text-xs text-slate-400 mt-0.5 text-right leading-relaxed">
+                تنبيهات دورية بأذكار وتسبيحات واستغفار
               </p>
             </div>
           </div>
-          <label className="relative inline-flex items-center cursor-pointer">
+          <label className="relative inline-flex items-center cursor-pointer shrink-0">
             <input
               type="checkbox"
               checked={azkarSettings.enabled}
@@ -526,16 +443,17 @@ export default function AppSettings() {
         </div>
 
         {azkarSettings.enabled && (
-          <div className="space-y-4 pt-2 border-t border-white/5">
+          <div className="space-y-3.5 pt-2 border-t border-white/5">
             {/* Interval selection */}
-            <div>
-              <p className="text-xs font-semibold text-slate-300 mb-2 font-amiri">
-                تكرار التنبيه:
+            <div className="text-right">
+              <p className="text-xs font-semibold text-slate-300 mb-2 font-amiri text-right">
+                تكرار التذكير:
               </p>
               <div className="grid grid-cols-3 gap-2">
                 {[1, 3, 6].map((hours) => (
                   <button
                     key={hours}
+                    type="button"
                     onClick={() =>
                       updateAzkarSetting((prev) => ({ ...prev, intervalHours: hours }))
                     }
@@ -545,26 +463,26 @@ export default function AppSettings() {
                         : "bg-slate-800/40 border-slate-700 text-slate-400 hover:border-slate-600 hover:text-slate-200"
                     }`}
                   >
-                    كل {hours} {hours === 1 ? "ساعة" : "ساعات"}
+                    {hours === 1 ? "كل ساعة" : `كل ${hours} ساعات`}
                   </button>
                 ))}
               </div>
             </div>
 
             {/* Audio speech toggle */}
-            <div className="flex items-center justify-between py-1">
-              <div className="flex items-center gap-2">
-                <Volume2 className="w-4 h-4 text-amber-400/80" />
-                <div>
-                  <span className="text-xs md:text-sm font-medium text-slate-200">
+            <div className="flex items-center justify-between gap-3 py-1">
+              <div className="flex items-center gap-2 flex-1 min-w-0">
+                <Volume2 className="w-4 h-4 text-amber-400/80 shrink-0" />
+                <div className="text-right flex-1 min-w-0">
+                  <span className="text-xs md:text-sm font-medium text-slate-200 block text-right">
                     الصوت البشري الطبيعي للذكر
                   </span>
-                  <p className="text-[10px] text-slate-400">
+                  <p className="text-[10px] text-slate-400 text-right">
                     نطق الذكر بصوت واضح وهادئ عند إرسال الإشعار
                   </p>
                 </div>
               </div>
-              <label className="relative inline-flex items-center cursor-pointer">
+              <label className="relative inline-flex items-center cursor-pointer shrink-0">
                 <input
                   type="checkbox"
                   checked={azkarSettings.audioEnabled}
@@ -577,39 +495,46 @@ export default function AppSettings() {
               </label>
             </div>
 
-            {/* Night silence toggle */}
-            <div className="flex items-center justify-between py-1">
-              <div className="flex items-center gap-2">
-                <Moon className="w-4 h-4 text-indigo-400/80" />
-                <div>
-                  <span className="text-xs md:text-sm font-medium text-slate-200">
-                    وضع الهدوء الليلي
-                  </span>
-                  <p className="text-[10px] text-slate-400">
-                    كتم الصوت تلقائياً أثناء ساعات النوم المحددة
+            {/* Night silence unified sub-card */}
+            <div
+              className={`bg-slate-800/40 rounded-xl p-3.5 space-y-3 border transition-colors ${
+                azkarSettings.nightSilence ? "border-amber-500/30" : "border-slate-700/60"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex-1 min-w-0 text-right">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <Moon className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span className="text-xs md:text-sm font-semibold text-slate-100">
+                      الهدوء الليلي
+                    </span>
+                    {isQuietHoursActiveNow && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 border border-emerald-500/40 text-emerald-300">
+                        نشط الآن
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-1 text-right leading-relaxed">
+                    تقديم الأذكار بصمت خلال الفترة المحددة
                   </p>
                 </div>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={azkarSettings.nightSilence}
+                    onChange={(e) =>
+                      updateAzkarSetting((prev) => ({ ...prev, nightSilence: e.target.checked }))
+                    }
+                    className="sr-only peer"
+                  />
+                  <div className="w-9 h-5 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-500" />
+                </label>
               </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={azkarSettings.nightSilence}
-                  onChange={(e) =>
-                    updateAzkarSetting((prev) => ({ ...prev, nightSilence: e.target.checked }))
-                  }
-                  className="sr-only peer"
-                />
-                <div className="w-9 h-5 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-500" />
-              </label>
-            </div>
 
-            {/* Night silence custom hours */}
-            {azkarSettings.nightSilence && (
-              <div className="bg-slate-800/40 border border-slate-700/60 rounded-xl p-3">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-300 font-medium">ساعات الهدوء:</span>
-                  <div className="flex items-center gap-2">
-                    <div className="flex items-center gap-1">
+              {azkarSettings.nightSilence && (
+                <div className="pt-2.5 border-t border-white/5 space-y-2">
+                  <div className="flex items-center justify-between text-xs gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5">
                       <span className="text-[11px] text-slate-400">من:</span>
                       <input
                         type="time"
@@ -626,8 +551,8 @@ export default function AppSettings() {
                         className="bg-slate-900 border border-amber-500/30 rounded-lg px-2 py-1 text-amber-300 text-xs font-mono focus:outline-none focus:border-amber-500"
                       />
                     </div>
-                    <span className="text-slate-500">←</span>
-                    <div className="flex items-center gap-1">
+                    <span className="text-amber-400/80 font-bold">←</span>
+                    <div className="flex items-center gap-1.5">
                       <span className="text-[11px] text-slate-400">إلى:</span>
                       <input
                         type="time"
@@ -645,23 +570,32 @@ export default function AppSettings() {
                       />
                     </div>
                   </div>
-                </div>
-              </div>
-            )}
-
-            {/* Smart Sleep Detection — independent of nightSilence (Fix #12) */}
-            <div className="bg-slate-800/40 border border-slate-700/60 rounded-xl p-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs">🌙</span>
-                    <span className="text-xs font-medium text-slate-200">كشف النوم الذكي التلقائي</span>
-                  </div>
-                  <p className="text-[10px] text-slate-400 mt-0.5">
-                    كتم الأذكار تلقائياً عند النوم بمجرد بقاء الشاشة مغلقة
+                  <p className="text-[10px] text-amber-300/80 text-right">
+                    الفترة النشطة: {formatArabic12hCompact(azkarSettings.quietHoursStartHour, azkarSettings.quietHoursStartMinute)} ← {formatArabic12hCompact(azkarSettings.quietHoursEndHour, azkarSettings.quietHoursEndMinute)}
                   </p>
                 </div>
-                <label className="relative inline-flex items-center cursor-pointer">
+              )}
+            </div>
+
+            {/* Smart Sleep Detection unified sub-card — independent of nightSilence */}
+            <div
+              className={`bg-slate-800/40 rounded-xl p-3.5 space-y-3 border transition-colors ${
+                (azkarSettings.smartSleepDnd ?? true) ? "border-amber-500/30" : "border-slate-700/60"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex-1 min-w-0 text-right">
+                  <div className="flex items-center gap-1.5">
+                    <Moon className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span className="text-xs md:text-sm font-semibold text-slate-100">
+                      كشف النوم الذكي التلقائي
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-1 text-right leading-relaxed">
+                    كتم صوت الأذكار تلقائياً عند إغلاق الشاشة للمدة المحددة
+                  </p>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
                   <input
                     type="checkbox"
                     checked={azkarSettings.smartSleepDnd ?? true}
@@ -669,21 +603,25 @@ export default function AppSettings() {
                       updateAzkarSetting((prev) => ({
                         ...prev,
                         smartSleepDnd: e.target.checked,
+                        sleepTimeoutMinutes:
+                          e.target.checked && (!prev.sleepTimeoutMinutes || prev.sleepTimeoutMinutes <= 0)
+                            ? 120
+                            : prev.sleepTimeoutMinutes,
                       }))
                     }
                     className="sr-only peer"
                   />
-                  <div className="w-8 h-4 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-amber-500" />
+                  <div className="w-9 h-5 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-500" />
                 </label>
               </div>
 
-              {/* Sleep Timeout Chips */}
+              {/* Sleep Timeout Chips (balanced 3×2 grid without duplicate disabled option) */}
               {(azkarSettings.smartSleepDnd ?? true) && (
-                <div className="mt-2.5 pt-2 border-t border-slate-800/80">
-                  <span className="text-[11px] text-amber-400/90 font-medium">
+                <div className="pt-2.5 border-t border-white/5 text-right">
+                  <span className="text-[11px] text-amber-400/90 font-medium block text-right">
                     مدة إغلاق الشاشة لتفعيل وضع النوم:
                   </span>
-                  <div className="grid grid-cols-3 gap-1.5 mt-1.5">
+                  <div className="grid grid-cols-3 gap-1.5 mt-2">
                     {SLEEP_TIMEOUT_OPTIONS.map((opt) => {
                       const isSelected = (azkarSettings.sleepTimeoutMinutes ?? 120) === opt.value;
                       return (
@@ -696,7 +634,7 @@ export default function AppSettings() {
                               sleepTimeoutMinutes: opt.value,
                             }))
                           }
-                          className={`py-1 px-1.5 rounded-lg text-[11px] font-medium transition-all border ${
+                          className={`py-1.5 px-1.5 rounded-lg text-[11px] font-medium transition-all border ${
                             isSelected
                               ? "bg-amber-500/20 border-amber-500 text-amber-300 shadow-sm"
                               : "bg-slate-900/60 border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-300"
@@ -713,8 +651,9 @@ export default function AppSettings() {
 
             {/* Test Azkar Trigger Button (if on Android or bridge available) */}
             {typeof window !== "undefined" && (window as any).AndroidBridge && (
-              <div className="pt-2">
+              <div className="pt-1">
                 <button
+                  type="button"
                   onClick={handleTestAzkar}
                   disabled={testAlertTriggered}
                   className={`w-full py-2.5 px-4 rounded-xl text-xs font-bold font-amiri flex items-center justify-center gap-2 transition-all ${
@@ -723,7 +662,7 @@ export default function AppSettings() {
                       : "bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300"
                   }`}
                 >
-                  <Play className="w-3.5 h-3.5" />
+                  <Bell className="w-4 h-4 text-amber-400 shrink-0" />
                   <span>
                     {testAlertTriggered
                       ? "تم إرسال التنبيه التجريبي بنجاح (سيظهر خلال 3 ثوانٍ)"
